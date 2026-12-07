@@ -1,8 +1,26 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { prefersReducedMotion } from "@/lib/motion";
 
+type Theme = "light" | "dark";
+
+/** Tema atual, lido do atributo data-theme do <html> (definido antes da pintura no layout). */
+function useTheme(): Theme | null {
+  return useSyncExternalStore(
+    (cb) => {
+      const obs = new MutationObserver(cb);
+      obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+      return () => obs.disconnect();
+    },
+    () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"),
+    () => null
+  );
+}
+
 export function ThemeToggle() {
+  const theme = useTheme();
+
   const toggle = () => {
     const root = document.documentElement;
     const next = root.dataset.theme === "dark" ? "light" : "dark";
@@ -19,8 +37,11 @@ export function ThemeToggle() {
     }
   };
 
+  const label =
+    theme === "dark" ? "Ativar tema claro" : theme === "light" ? "Ativar tema escuro" : "Alternar tema claro/escuro";
+
   return (
-    <button className="icon-btn theme-btn" onClick={toggle} aria-label="Alternar tema claro/escuro" title="Alternar tema">
+    <button className="icon-btn theme-btn" onClick={toggle} aria-label={label} title={label}>
       <svg className="icon-moon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" />
       </svg>

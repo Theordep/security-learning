@@ -7,11 +7,19 @@ function count(slugs: string[], studied: string[]) {
   return { done, pct: slugs.length ? Math.round((done / slugs.length) * 100) : 0 };
 }
 
-export function ProgressBar({ slugs }: { slugs: string[] }) {
+export function ProgressBar({ slugs, label }: { slugs: string[]; label: string }) {
   const { done, pct } = count(slugs, useStudied());
   return (
     <div className="progress">
-      <div className="progress-track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <div
+        className="progress-track"
+        role="progressbar"
+        aria-label={label}
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuetext={`${done} de ${slugs.length} páginas`}
+      >
         <div className="progress-fill" style={{ transform: `scaleX(${pct / 100})` }} />
       </div>
       <span className="progress-label">
