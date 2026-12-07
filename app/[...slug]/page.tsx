@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { findNode, getAllSlugs, getBreadcrumbs, getPageSource, getPrevNext } from "@/lib/content";
 import { renderMarkdown } from "@/lib/markdown";
+import { SITE_NAME, absoluteUrl } from "@/lib/site";
 import { Article, StudiedButton, Toc } from "@/components/DocParts";
 
 type Props = PageProps<"/[...slug]">;
@@ -18,7 +19,21 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const node = findNode(slugFrom((await params).slug));
-  return node ? { title: node.title, description: node.description } : {};
+  if (!node) return {};
+  return {
+    title: node.title,
+    description: node.description,
+    alternates: { canonical: absoluteUrl(node.href) },
+    // O openGraph da página substitui o do layout por inteiro (não há merge profundo).
+    openGraph: {
+      type: "article",
+      locale: "pt_BR",
+      siteName: SITE_NAME,
+      title: node.title,
+      description: node.description,
+      url: absoluteUrl(node.href),
+    },
+  };
 }
 
 export default async function DocPage({ params }: Props) {
