@@ -1,0 +1,254 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { animate, type AnimationPlaybackControls } from "motion";
+import type { ClientNav } from "@/lib/content";
+import { SPRING, SPRING_MOMENTUM, VelocityTracker, prefersReducedMotion, project, rubberband } from "@/lib/motion";
+import { Sidebar } from "./Sidebar";
+import { Search } from "./Search";
+import { ThemeToggle } from "./ThemeToggle";
+
+const MOBILE = "(max-width: 900px)";
+
+export function Shell({ tree, children }: { tree: ClientNav[]; children: React.ReactNode }) {
+  const pathname = usePathname();
+  const [scrolled, setScrolled] = useState(false);
+
+  // ---------- Busca (Spotlight) ----------
+  const [search, setSearch] = useState<{ open: boolean; mounted: boolean; origin: DOMRect | null }>({
+    open: false,
+    mounted: false,
+    origin: null,
+  });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  const openSearch = useCallback((fromTrigger: boolean) => {
+    setSearch({
+      open: true,
+      mounted: true,
+      origin: fromTrigger ? (triggerRef.current?.getBoundingClientRect() ?? null) : null,
+    });
+  }, []);
+  const closeSearch = useCallback(() => setSearch((s) => ({ ...s, open: false })), []);
+  const searchExited = useCallback(() => setSearch((s) => (s.open ? s : { ...s, mounted: false })), []);
+
+  // ---------- Menu lateral (gaveta arrastável no celular) ----------
+  const [menuOpen, setMenuOpen] = useState(false);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  const x = useRef(0);
+  const anim = useRef<AnimationPlaybackControls | null>(null);
+  const isMobile = useRef(false);
+  const menuOpenRef = useRef(menuOpen);
+  menuOpenRef.current = menuOpen;
+  const searchOpenRef = useRef(search.open);
+  searchOpenRef.current = search.open;
+
+  const width = () => sidebarRef.current?.offsetWidth ?? 300;
+
+  const apply = useCallback((value: number) => {
+    x.current = value;
+    const sb = sidebarRef.current;
+    const scrim = scrimRef.current;
+    if (!sb || !scrim) return;
+    if (!isMobile.current) {
+      sb.style.transform = "";
+      scrim.style.opacity = "";
+      return;
+    }
+    sb.style.transform = `translate3d(${value}px,0,0)`;
+    scrim.style.opacity = String(Math.min(1, Math.max(0, 1 + value / width())));
+  }, []);
+
+  const settle = useCallback(
+    (open: boolean, velocity = 0) => {
+      anim.current?.stop();
+      setMenuOpen(open);
+      const target = open ? 0 : -width();
+      if (prefersReducedMotion()) {
+        apply(target);
+        return;
+      }
+      // Partimos sempre do valor que está na tela, levando junto a velocidade do dedo.
+      anim.current = animate(x.current, target, {
+        ...(Math.abs(velocity) > 300 ? SPRING_MOMENTUM : SPRING),
+        velocity,
+        onUpdate: apply,
+      });
+    },
+    [apply]
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia(MOBILE);
+    const sync = () => {
+      isMobile.current = mq.matches;
+      anim.current?.stop();
+      setMenuOpen(false);
+      apply(mq.matches ? -width() : 0);
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, [apply]);
+
+  useEffect(() => {
+    if (isMobile.current && x.current > -width()) settle(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+
+  // Arrastar para fechar: acompanha o dedo 1:1, resiste além da borda, projeta o momento ao soltar.
+  useEffect(() => {
+    const sb = sidebarRef.current;
+    if (!sb) return;
+    const tracker = new VelocityTracker();
+    let start: { px: number; py: number; x: number; id: number } | null = null;
+    let dragging = false;
+    let moved = false;
+
+    const down = (e: PointerEvent) => {
+      if (!isMobile.current || e.button !== 0) return;
+      anim.current?.stop(); // agarrar no meio do movimento: interrompe e segue daqui
+      start = { px: e.clientX, py: e.clientY, x: x.current, id: e.pointerId };
+      dragging = false;
+      moved = false;
+      tracker.reset();
+      tracker.add(e.clientX);
+    };
+    const move = (e: PointerEvent) => {
+      if (!start || e.pointerId !== start.id) return;
+      const dx = e.clientX - start.px;
+      const dy = e.clientY - start.py;
+      if (!dragging) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+          start = null; // é rolagem vertical: desiste do gesto
+          if (x.current !== 0 && x.current !== -width()) settle(menuOpenRef.current);
+          return;
+        }
+        if (Math.abs(dx) < 10) return;
+        dragging = true;
+        moved = true;
+        sb.setPointerCapture(e.pointerId);
+      }
+      tracker.add(e.clientX);
+      const raw = start.x + dx;
+      apply(raw > 0 ? rubberband(raw, width()) : Math.max(raw, -width()));
+    };
+    const up = (e: PointerEvent) => {
+      if (!start || e.pointerId !== start.id) return;
+      start = null;
+      if (!dragging) return;
+      dragging = false;
+      const v = tracker.velocity();
+      const projected = x.current + project(v);
+      settle(projected > -width() / 2, v);
+    };
+    const click = (e: MouseEvent) => {
+      if (moved) {
+        e.preventDefault();
+        e.stopPropagation();
+        moved = false;
+      }
+    };
+
+    sb.addEventListener("pointerdown", down);
+    sb.addEventListener("pointermove", move);
+    sb.addEventListener("pointerup", up);
+    sb.addEventListener("pointercancel", up);
+    sb.addEventListener("click", click, true);
+    return () => {
+      sb.removeEventListener("pointerdown", down);
+      sb.removeEventListener("pointermove", move);
+      sb.removeEventListener("pointerup", up);
+      sb.removeEventListener("pointercancel", up);
+      sb.removeEventListener("click", click, true);
+    };
+  }, [apply, settle]);
+
+  // ---------- Atalhos e rolagem ----------
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (searchOpenRef.current) closeSearch();
+        else openSearch(false);
+      } else if (e.key === "/" && !isTyping(e.target) && !searchOpenRef.current) {
+        e.preventDefault();
+        openSearch(false);
+      } else if (e.key === "Escape" && menuOpenRef.current) {
+        settle(false);
+      }
+    };
+    const onScroll = () => setScrolled(window.scrollY > 4);
+    onScroll();
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [openSearch, closeSearch, settle]);
+
+  return (
+    <>
+      <header className={`topbar${scrolled ? " scrolled" : ""}`}>
+        <button
+          className="icon-btn menu-btn"
+          aria-label={menuOpen ? "Fechar menu" : "Abrir menu"}
+          aria-expanded={menuOpen}
+          onClick={() => settle(!menuOpen)}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+        </button>
+        <Link href="/" className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24">
+              <path
+                d="M12 2.5 4.5 5.4v5.8c0 4.9 3.2 9.1 7.5 10.6 4.3-1.5 7.5-5.7 7.5-10.6V5.4L12 2.5Z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
+          <span className="brand-name">Segurança de Aplicações</span>
+        </Link>
+        <button ref={triggerRef} className="search-trigger" onClick={() => openSearch(true)}>
+          <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2.2" />
+            <path d="m20 20-3.5-3.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+          </svg>
+          <span>Buscar</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+        <ThemeToggle />
+      </header>
+
+      <div
+        ref={scrimRef}
+        className={`sidebar-scrim${menuOpen ? " open" : ""}`}
+        onClick={() => settle(false)}
+        aria-hidden="true"
+      />
+      <aside ref={sidebarRef} className="sidebar" aria-label="Navegação">
+        <Sidebar tree={tree} />
+      </aside>
+
+      <div className="page">{children}</div>
+
+      {search.mounted && (
+        <Search open={search.open} origin={search.origin} onClose={closeSearch} onExited={searchExited} />
+      )}
+    </>
+  );
+}
+
+function isTyping(target: EventTarget | null) {
+  const el = target as HTMLElement | null;
+  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+}
