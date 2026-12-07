@@ -1,6 +1,6 @@
 import { getBreadcrumbs, getFlatPages, getPageSource } from "@/lib/content";
 import { renderMarkdown } from "@/lib/markdown";
-import type { SearchDoc } from "@/components/Search";
+import type { SearchDoc } from "@/lib/search";
 
 export const dynamic = "force-static";
 

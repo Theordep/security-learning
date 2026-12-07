@@ -41,10 +41,13 @@ export function Shell({ tree, children }: { tree: ClientNav[]; children: React.R
   const x = useRef(0);
   const anim = useRef<AnimationPlaybackControls | null>(null);
   const isMobile = useRef(false);
+  // Espelhos do estado para os handlers de teclado e de gesto, atualizados fora do render.
   const menuOpenRef = useRef(menuOpen);
-  menuOpenRef.current = menuOpen;
   const searchOpenRef = useRef(search.open);
-  searchOpenRef.current = search.open;
+  useEffect(() => {
+    menuOpenRef.current = menuOpen;
+    searchOpenRef.current = search.open;
+  }, [menuOpen, search.open]);
 
   const width = () => sidebarRef.current?.offsetWidth ?? 300;
 
@@ -96,8 +99,7 @@ export function Shell({ tree, children }: { tree: ClientNav[]; children: React.R
 
   useEffect(() => {
     if (isMobile.current && x.current > -width()) settle(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname]);
+  }, [pathname, settle]);
 
   // Arrastar para fechar: acompanha o dedo 1:1, resiste além da borda, projeta o momento ao soltar.
   useEffect(() => {

@@ -67,10 +67,13 @@ function Item({ node, slug, studied }: { node: ClientNav; slug: string; studied:
   const hasChildren = node.children.length > 0;
   const inside = contains(node, slug);
   const [open, setOpen] = useState(inside);
-
-  useEffect(() => {
+  // Ao navegar para dentro deste grupo, ele abre. Ajuste feito durante o render,
+  // como recomenda a documentação do React, em vez de um setState dentro de efeito.
+  const [prevInside, setPrevInside] = useState(inside);
+  if (inside !== prevInside) {
+    setPrevInside(inside);
     if (inside) setOpen(true);
-  }, [inside]);
+  }
 
   return (
     <li>
