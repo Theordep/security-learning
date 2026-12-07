@@ -35,9 +35,19 @@ order: 3
   TypeScript/Node/Next.js/Prisma nos exemplos (é o stack do leitor); use outra linguagem só
   quando o tema pedir (por exemplo, Python para Bandit).
 - Termine as páginas de conteúdo com `## Para fixar` (checklist curto) e
-  `## Para ir além` (links oficiais).
+  `## Para ir além` (links oficiais), nesta ordem e como os dois últimos `##` da página.
+  **Exceções:** os `index.md` de seção e `referencias/glossario.md` não precisam dessas seções.
 - Sem emojis. Fatos que mudam com o tempo (versões de listas, preços, certificações):
   diga o ano e sugira conferir a fonte oficial.
+
+## Validação
+
+O conteúdo é verificado de duas formas, e as duas falham com uma mensagem que aponta o arquivo:
+
+- **No build** (`lib/content.ts`): pasta com `.md` mas sem `index.md`, `.md` solto na raiz de
+  `content/`, e `title`, `description` ou `order` ausentes ou com tipo errado.
+- **`npm run check:content`**: links internos e âncoras inexistentes, H1 no corpo e páginas sem
+  as seções finais. Roda também no CI.
 
 ## Recursos de formatação
 
