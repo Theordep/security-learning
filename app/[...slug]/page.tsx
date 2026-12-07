@@ -5,7 +5,10 @@ import { findNode, getAllSlugs, getBreadcrumbs, getPageSource, getPrevNext } fro
 import { renderMarkdown } from "@/lib/markdown";
 import { Article, StudiedButton, Toc } from "@/components/DocParts";
 
-type Props = { params: Promise<{ slug: string[] }> };
+type Props = PageProps<"/[...slug]">;
+
+/** Os segmentos chegam codificados (ex.: acentos); a página e os metadados usam o mesmo slug. */
+const slugFrom = (segments: string[]) => segments.map(decodeURIComponent).join("/");
 
 export const dynamicParams = false;
 
@@ -14,13 +17,12 @@ export function generateStaticParams() {
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { slug } = await params;
-  const node = findNode(slug.join("/"));
+  const node = findNode(slugFrom((await params).slug));
   return node ? { title: node.title, description: node.description } : {};
 }
 
 export default async function DocPage({ params }: Props) {
-  const slug = (await params).slug.map(decodeURIComponent).join("/");
+  const slug = slugFrom((await params).slug);
   const source = getPageSource(slug);
   const node = findNode(slug);
   if (!source || !node) notFound();

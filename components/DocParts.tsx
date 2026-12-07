@@ -23,10 +23,20 @@ export function Article({ html }: { html: string }) {
       btn.className = "copy-btn";
       btn.type = "button";
       btn.textContent = "Copiar";
+      let timer: number | undefined;
+      const show = (label: string) => {
+        btn.textContent = label;
+        window.clearTimeout(timer); // dois cliques seguidos não deixam o rótulo preso
+        timer = window.setTimeout(() => (btn.textContent = "Copiar"), 1500);
+      };
       btn.addEventListener("click", async () => {
-        await navigator.clipboard.writeText(pre.querySelector("code")?.innerText ?? "");
-        btn.textContent = "Copiado";
-        setTimeout(() => (btn.textContent = "Copiar"), 1500);
+        try {
+          await navigator.clipboard.writeText(pre.querySelector("code")?.innerText ?? "");
+          show("Copiado");
+        } catch {
+          // sem permissão de clipboard ou contexto não seguro (http)
+          show("Erro ao copiar");
+        }
       });
       pre.appendChild(btn);
     }
@@ -51,20 +61,28 @@ export function Toc({ items }: { items: TocItem[] }) {
   const indicatorRef = useRef<HTMLLIElement>(null);
   const placed = useRef(false);
 
+  // Seção ativa = o último título que já passou do topo da tela. Um IntersectionObserver
+  // avisa quando cada título cruza essa linha, sem medir todos a cada evento de scroll.
   useEffect(() => {
     const headings = items
       .map((i) => document.getElementById(i.id))
       .filter((el): el is HTMLElement => !!el);
-    const onScroll = () => {
-      let current: string | null = headings[0]?.id ?? null;
+    if (!headings.length) return;
+    const LINE = 120; // px abaixo do topo, descontando a barra fixa
+    const update = () => {
+      let current = headings[0].id;
       for (const h of headings) {
-        if (h.getBoundingClientRect().top < 120) current = h.id;
+        if (h.getBoundingClientRect().top < LINE) current = h.id;
+        else break;
       }
       setActive(current);
     };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    const observer = new IntersectionObserver(update, {
+      rootMargin: `-${LINE}px 0px 0px 0px`,
+      threshold: [0, 1],
+    });
+    headings.forEach((h) => observer.observe(h));
+    return () => observer.disconnect();
   }, [items]);
 
   useEffect(() => {

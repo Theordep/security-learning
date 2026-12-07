@@ -12,7 +12,11 @@ export function ThemeToggle() {
       window.setTimeout(() => root.classList.remove("theme-transition"), 400);
     }
     root.dataset.theme = next;
-    localStorage.setItem("sl:theme", next);
+    try {
+      localStorage.setItem("sl:theme", next);
+    } catch {
+      // armazenamento bloqueado: o tema vale só para esta visita
+    }
   };
 
   return (
