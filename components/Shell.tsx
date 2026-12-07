@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { animate, type AnimationPlaybackControls } from "motion";
 import type { ClientNav } from "@/lib/content";
 import { SPRING, SPRING_MOMENTUM, VelocityTracker, prefersReducedMotion, project, rubberband } from "@/lib/motion";
@@ -11,6 +11,18 @@ import { Search } from "./Search";
 import { ThemeToggle } from "./ThemeToggle";
 
 const MOBILE = "(max-width: 900px)";
+
+function useMediaQuery(query: string) {
+  return useSyncExternalStore(
+    (cb) => {
+      const mq = window.matchMedia(query);
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    () => window.matchMedia(query).matches,
+    () => false
+  );
+}
 
 export function Shell({ tree, children }: { tree: ClientNav[]; children: React.ReactNode }) {
   const pathname = usePathname();
@@ -36,7 +48,15 @@ export function Shell({ tree, children }: { tree: ClientNav[]; children: React.R
 
   // ---------- Menu lateral (gaveta arrastável no celular) ----------
   const [menuOpen, setMenuOpen] = useState(false);
+  const mobile = useMediaQuery(MOBILE);
+  // Ao cruzar o breakpoint, o menu começa fechado (ajuste durante o render, sem efeito).
+  const [prevMobile, setPrevMobile] = useState(mobile);
+  if (prevMobile !== mobile) {
+    setPrevMobile(mobile);
+    setMenuOpen(false);
+  }
   const sidebarRef = useRef<HTMLElement>(null);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
   const x = useRef(0);
   const anim = useRef<AnimationPlaybackControls | null>(null);
@@ -85,17 +105,27 @@ export function Shell({ tree, children }: { tree: ClientNav[]; children: React.R
   );
 
   useEffect(() => {
-    const mq = window.matchMedia(MOBILE);
-    const sync = () => {
-      isMobile.current = mq.matches;
-      anim.current?.stop();
-      setMenuOpen(false);
-      apply(mq.matches ? -width() : 0);
-    };
-    sync();
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
-  }, [apply]);
+    isMobile.current = mobile;
+    anim.current?.stop();
+    apply(mobile ? -width() : 0);
+  }, [mobile, apply]);
+
+  // Foco: ao abrir o menu, entra na sidebar; ao fechar, volta para o botão de menu
+  // (se o foco estava dentro dela, ou se perdeu para o body quando ela ficou inert).
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    const sb = sidebarRef.current;
+    if (!mobile || !sb) return;
+    if (menuOpen && !wasOpen.current) {
+      (sb.querySelector<HTMLElement>('[aria-current="page"]') ?? sb.querySelector<HTMLElement>("a"))?.focus({
+        preventScroll: true,
+      });
+    } else if (!menuOpen && wasOpen.current) {
+      const el = document.activeElement;
+      if (!el || el === document.body || sb.contains(el)) menuBtnRef.current?.focus();
+    }
+    wasOpen.current = menuOpen;
+  }, [menuOpen, mobile]);
 
   useEffect(() => {
     if (isMobile.current && x.current > -width()) settle(false);
@@ -197,9 +227,11 @@ export function Shell({ tree, children }: { tree: ClientNav[]; children: React.R
     <>
       <header className={`topbar${scrolled ? " scrolled" : ""}`}>
         <button
+          ref={menuBtnRef}
           className="icon-btn menu-btn"
           aria-label={menuOpen ? "Fechar menu" : "Abrir menu"}
           aria-expanded={menuOpen}
+          aria-controls="sidebar"
           onClick={() => settle(!menuOpen)}
         >
           <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
@@ -237,7 +269,15 @@ export function Shell({ tree, children }: { tree: ClientNav[]; children: React.R
         onClick={() => settle(false)}
         aria-hidden="true"
       />
-      <aside ref={sidebarRef} className="sidebar" aria-label="Navegação">
+      <aside
+        ref={sidebarRef}
+        id="sidebar"
+        className="sidebar"
+        aria-label="Navegação"
+        // Fechada no celular, a sidebar fica fora da tela: inert tira ela da ordem do Tab
+        // e da árvore de acessibilidade.
+        inert={mobile && !menuOpen}
+      >
         <Sidebar tree={tree} />
       </aside>
 

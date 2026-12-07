@@ -43,7 +43,7 @@ export default function Home() {
                   .join(" · ")}
                 {s.children.length > 4 ? " · …" : ""}
               </span>
-              <ProgressBar slugs={slugs} />
+              <ProgressBar slugs={slugs} label={`Progresso da seção ${s.title}`} />
             </Link>
           );
         })}

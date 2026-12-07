@@ -7,6 +7,8 @@ import { SPRING, prefersReducedMotion } from "@/lib/motion";
 import { search, type SearchDoc, type SearchResult } from "@/lib/search";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+const LISTBOX_ID = "search-listbox";
+const optionId = (i: number) => `search-option-${i}`;
 let indexPromise: Promise<SearchDoc[]> | null = null;
 
 function loadIndex() {
@@ -42,6 +44,7 @@ export function Search({
   const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const first = useRef(true);
+  const openerRef = useRef<HTMLElement | null>(null);
   const router = useRouter();
 
   useEffect(() => {
@@ -69,6 +72,8 @@ export function Search({
     }
 
     if (open) {
+      // Guarda quem abriu a busca para devolver o foco ao fechar.
+      if (first.current && document.activeElement instanceof HTMLElement) openerRef.current = document.activeElement;
       inputRef.current?.focus();
       const from = first.current;
       first.current = false;
@@ -87,6 +92,7 @@ export function Search({
         );
       }
     } else {
+      openerRef.current?.focus({ preventScroll: true });
       animate(overlay, { opacity: 0 }, { duration: 0.18, ease: "easeIn" });
       const exit = reduce
         ? animate(dialog, { opacity: 0 }, { duration: 0.12 })
@@ -108,7 +114,12 @@ export function Search({
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") onClose();
+    // O único ponto focável do diálogo é o campo de busca (os resultados são navegados
+    // com as setas, no padrão combobox), então prender o foco é manter o Tab nele.
+    if (e.key === "Tab") {
+      e.preventDefault();
+      inputRef.current?.focus();
+    } else if (e.key === "Escape") onClose();
     else if (e.key === "ArrowDown") {
       e.preventDefault();
       setActive((i) => Math.min(i + 1, results.length - 1));
@@ -143,37 +154,54 @@ export function Search({
             }}
             placeholder="Buscar: IDOR, JWT, Semgrep, STRIDE…"
             aria-label="Termo de busca"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={results.length > 0}
+            aria-controls={LISTBOX_ID}
+            aria-activedescendant={results[active] ? optionId(active) : undefined}
+            autoComplete="off"
+            spellCheck={false}
           />
           <kbd>Esc</kbd>
         </div>
         {query && (
-          <ul ref={listRef} className="search-results">
-            {loadError && (
-              <li className="search-empty">Não foi possível carregar a busca. Feche e tente de novo.</li>
-            )}
-            {!loadError && docs === null && <li className="search-empty">Carregando índice…</li>}
-            {docs && results.length === 0 && <li className="search-empty">Nada encontrado para “{query}”.</li>}
-            {results.map((r, i) => (
-              <li key={r.href + i}>
-                <a
-                  href={basePath + r.href}
-                  className={i === active ? "active" : undefined}
-                  onMouseEnter={() => setActive(i)}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go(r);
-                  }}
-                >
-                  <span className="search-section">{r.doc.section}</span>
-                  <span className="search-title">
-                    {r.doc.title}
-                    {r.heading && r.href.includes("#") && <span className="search-heading"> › {r.heading}</span>}
-                  </span>
-                  {r.snippet && <span className="search-snippet">{r.snippet}</span>}
-                </a>
-              </li>
-            ))}
-          </ul>
+          <>
+            <p className="search-status" role="status" aria-live="polite">
+              {loadError
+                ? "Não foi possível carregar a busca. Feche e tente de novo."
+                : docs === null
+                  ? "Carregando índice…"
+                  : results.length === 0
+                    ? `Nada encontrado para “${query}”.`
+                    : `${results.length} resultado${results.length > 1 ? "s" : ""}`}
+            </p>
+            <ul ref={listRef} id={LISTBOX_ID} className="search-results" role="listbox" aria-label="Resultados">
+              {results.map((r, i) => (
+                <li key={r.href + i} role="presentation">
+                  <a
+                    id={optionId(i)}
+                    role="option"
+                    aria-selected={i === active}
+                    tabIndex={-1}
+                    href={basePath + r.href}
+                    className={i === active ? "active" : undefined}
+                    onMouseEnter={() => setActive(i)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      go(r);
+                    }}
+                  >
+                    <span className="search-section">{r.doc.section}</span>
+                    <span className="search-title">
+                      {r.doc.title}
+                      {r.heading && r.href.includes("#") && <span className="search-heading"> › {r.heading}</span>}
+                    </span>
+                    {r.snippet && <span className="search-snippet">{r.snippet}</span>}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
         {!query && (
           <p className="search-hint">
