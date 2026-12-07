@@ -10,7 +10,15 @@ const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 let indexPromise: Promise<SearchDoc[]> | null = null;
 
 function loadIndex() {
-  indexPromise ??= fetch(`${basePath}/search-index.json`).then((r) => r.json());
+  indexPromise ??= fetch(`${basePath}/search-index.json`)
+    .then((r) => {
+      if (!r.ok) throw new Error(`Índice de busca indisponível (HTTP ${r.status})`);
+      return r.json() as Promise<SearchDoc[]>;
+    })
+    .catch((err) => {
+      indexPromise = null; // permite tentar de novo na próxima abertura
+      throw err;
+    });
   return indexPromise;
 }
 
@@ -26,6 +34,7 @@ export function Search({
   onExited: () => void;
 }) {
   const [docs, setDocs] = useState<SearchDoc[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -36,7 +45,7 @@ export function Search({
   const router = useRouter();
 
   useEffect(() => {
-    loadIndex().then(setDocs).catch(() => setDocs([]));
+    loadIndex().then(setDocs).catch(() => setLoadError(true));
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
@@ -139,7 +148,10 @@ export function Search({
         </div>
         {query && (
           <ul ref={listRef} className="search-results">
-            {docs === null && <li className="search-empty">Carregando índice…</li>}
+            {loadError && (
+              <li className="search-empty">Não foi possível carregar a busca. Feche e tente de novo.</li>
+            )}
+            {!loadError && docs === null && <li className="search-empty">Carregando índice…</li>}
             {docs && results.length === 0 && <li className="search-empty">Nada encontrado para “{query}”.</li>}
             {results.map((r, i) => (
               <li key={r.href + i}>
