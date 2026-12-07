@@ -1433,8 +1433,19 @@ kbd {
   line-height: 1.4;
 }
 
-.link-btn {
+.overall-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.875rem;
   margin-top: 0.25rem;
+}
+
+.overall-message {
+  font-size: 0.8125rem;
+  color: var(--label-2);
+}
+
+.link-btn {
   padding: 0;
   border: 0;
   background: none;
@@ -1464,6 +1475,7 @@ kbd {
   height: 100%;
   border-radius: 99px;
   background: var(--green);
+  transform: scaleX(0);
   transform-origin: left;
   transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
 }

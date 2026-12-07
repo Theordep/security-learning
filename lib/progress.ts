@@ -82,3 +82,28 @@ export function getStudied(): string[] {
 export function setStudied(slugs: string[]) {
   write([...new Set(slugs)]);
 }
+
+export const MAX_IMPORT_BYTES = 64 * 1024;
+
+export type ImportResult = { ok: true; slugs: string[]; ignored: number } | { ok: false; error: string };
+
+/**
+ * Valida um arquivo de progresso importado: precisa ser um array JSON de strings.
+ * Tamanho limitado e itens que não são páginas do guia são descartados, já que o
+ * arquivo vem do usuário e não é confiável.
+ */
+export function parseImportedProgress(text: string, size: number, known: string[]): ImportResult {
+  if (size > MAX_IMPORT_BYTES) return { ok: false, error: "Arquivo grande demais para um progresso de estudo." };
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, error: "O arquivo não é um JSON válido." };
+  }
+  if (!Array.isArray(data) || !data.every((s) => typeof s === "string"))
+    return { ok: false, error: "Formato inválido: o arquivo precisa ser uma lista de páginas (array de textos)." };
+  const knownSet = new Set(known);
+  const unique = [...new Set(data as string[])];
+  const slugs = unique.filter((s) => knownSet.has(s));
+  return { ok: true, slugs, ignored: unique.length - slugs.length };
+}

@@ -1,11 +1,21 @@
 import type { Metadata } from "next";
 import { getClientTree } from "@/lib/content";
 import { Shell } from "@/components/Shell";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL, absoluteUrl } from "@/lib/site";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Segurança de Aplicações", template: "%s · Segurança de Aplicações" },
-  description: "Guia de estudos de segurança de código para quem desenvolve software.",
+  metadataBase: new URL(SITE_URL + "/"),
+  title: { default: SITE_NAME, template: `%s · ${SITE_NAME}` },
+  description: SITE_DESCRIPTION,
+  openGraph: {
+    type: "website",
+    locale: "pt_BR",
+    siteName: SITE_NAME,
+    title: SITE_NAME,
+    description: SITE_DESCRIPTION,
+    url: absoluteUrl("/"),
+  },
 };
 
 // Aplica o tema salvo antes da primeira pintura, evitando o flash de tema errado.
