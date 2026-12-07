@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import matter from "gray-matter";
 
-const CONTENT_DIR = path.join(process.cwd(), "content");
+export const CONTENT_DIR = path.join(process.cwd(), "content");
 
 export type NavNode = {
   title: string;
@@ -13,32 +13,58 @@ export type NavNode = {
   order: number;
   isSection: boolean;
   children: NavNode[];
+  /** Caminho do arquivo .md de origem. */
+  file: string;
 };
 
-type Frontmatter = {
-  title?: string;
+export type Frontmatter = {
+  title: string;
   short?: string;
-  description?: string;
-  order?: number;
+  description: string;
+  order: number;
 };
 
-type PageFile = { slug: string; file: string };
-
-function readFrontmatter(file: string): Frontmatter {
-  return matter(fs.readFileSync(file, "utf8")).data as Frontmatter;
+export class ContentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ContentError";
+  }
 }
 
-function toNode(slug: string, file: string, isSection: boolean, children: NavNode[] = []): NavNode {
-  const fm = readFrontmatter(file);
+const rel = (file: string, root: string) => path.relative(path.dirname(root), file).split(path.sep).join("/");
+
+/** Lê e valida o frontmatter: falha alto em vez de inventar valores. */
+function readFrontmatter(file: string, root: string): Frontmatter {
+  const data = matter(fs.readFileSync(file, "utf8")).data as Record<string, unknown>;
+  const where = rel(file, root);
+  const problems: string[] = [];
+  if (typeof data.title !== "string" || !data.title.trim()) problems.push("`title` ausente ou não é texto");
+  if (typeof data.description !== "string" || !data.description.trim())
+    problems.push("`description` ausente ou não é texto");
+  if (typeof data.order !== "number" || !Number.isInteger(data.order))
+    problems.push("`order` ausente ou não é um número inteiro");
+  if (data.short !== undefined && typeof data.short !== "string") problems.push("`short` precisa ser texto");
+  if (problems.length) throw new ContentError(`Frontmatter inválido em ${where}: ${problems.join("; ")}.`);
   return {
-    title: fm.title ?? slug.split("/").pop() ?? slug,
+    title: data.title as string,
+    short: data.short as string | undefined,
+    description: data.description as string,
+    order: data.order as number,
+  };
+}
+
+function toNode(slug: string, file: string, root: string, isSection: boolean, children: NavNode[] = []): NavNode {
+  const fm = readFrontmatter(file, root);
+  return {
+    title: fm.title,
     short: fm.short,
     description: fm.description,
     href: `/${slug}`,
     slug,
-    order: fm.order ?? 999,
+    order: fm.order,
     isSection,
     children,
+    file,
   };
 }
 
@@ -46,36 +72,43 @@ function byOrder(a: NavNode, b: NavNode) {
   return a.order - b.order || a.title.localeCompare(b.title, "pt-BR");
 }
 
+function hasMarkdown(dir: string): boolean {
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .some((e) => (e.isDirectory() ? hasMarkdown(path.join(dir, e.name)) : e.name.endsWith(".md")));
+}
+
 /** Lê uma pasta de conteúdo e devolve as páginas e subseções dela, ordenadas. */
-function readChildren(dir: string, parentSlug: string): NavNode[] {
+function readChildren(dir: string, parentSlug: string, root: string): NavNode[] {
   const nodes: NavNode[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const slug = parentSlug ? `${parentSlug}/${entry.name}` : entry.name;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       const index = path.join(full, "index.md");
-      if (!fs.existsSync(index)) continue;
-      nodes.push(toNode(slug, index, true, readChildren(full, slug)));
-    } else if (entry.name.endsWith(".md") && entry.name !== "index.md" && parentSlug) {
-      nodes.push(toNode(slug.replace(/\.md$/, ""), full, false));
+      if (!fs.existsSync(index)) {
+        if (hasMarkdown(full)) throw new ContentError(`A pasta ${rel(full, root)}/ não tem index.md.`);
+        continue; // pasta sem Markdown (ex.: imagens) não é seção
+      }
+      nodes.push(toNode(slug, index, root, true, readChildren(full, slug, root)));
+    } else if (entry.name.endsWith(".md")) {
+      if (!parentSlug)
+        throw new ContentError(
+          `O arquivo ${rel(full, root)} está solto na raiz de content/. Coloque-o dentro de uma seção.`
+        );
+      if (entry.name === "index.md") continue;
+      nodes.push(toNode(slug.replace(/\.md$/, ""), full, root, false));
     }
   }
   return nodes.sort(byOrder);
 }
 
-let treeCache: NavNode[] | null = null;
-let filesCache: Map<string, PageFile> | null = null;
-
-/** Árvore de navegação completa: as seções de primeiro nível e seus filhos. */
-export function getTree(): NavNode[] {
-  if (!treeCache || process.env.NODE_ENV === "development") {
-    treeCache = fs.existsSync(CONTENT_DIR) ? readChildren(CONTENT_DIR, "") : [];
-  }
-  return treeCache;
+/** Carrega a árvore de um diretório de conteúdo. Exportada para os testes usarem fixtures. */
+export function loadTree(dir: string = CONTENT_DIR): NavNode[] {
+  return fs.existsSync(dir) ? readChildren(dir, "", dir) : [];
 }
 
-/** Páginas na ordem de leitura (seção, depois os filhos dela), para anterior/próximo. */
-export function getFlatPages(): NavNode[] {
+export function flatten(tree: NavNode[]): NavNode[] {
   const out: NavNode[] = [];
   const walk = (nodes: NavNode[]) => {
     for (const n of nodes) {
@@ -83,55 +116,63 @@ export function getFlatPages(): NavNode[] {
       walk(n.children);
     }
   };
-  walk(getTree());
+  walk(tree);
   return out;
 }
 
-function getFiles(): Map<string, PageFile> {
-  if (!filesCache || process.env.NODE_ENV === "development") {
-    filesCache = new Map();
-    for (const node of getFlatPages()) {
-      const base = path.join(CONTENT_DIR, ...node.slug.split("/"));
-      const file = node.isSection ? path.join(base, "index.md") : `${base}.md`;
-      filesCache.set(node.slug, { slug: node.slug, file });
-    }
+export function breadcrumbsOf(flat: NavNode[], slug: string): NavNode[] {
+  const parts = slug.split("/");
+  const crumbs: NavNode[] = [];
+  for (let i = 1; i <= parts.length; i++) {
+    const node = flat.find((n) => n.slug === parts.slice(0, i).join("/"));
+    if (node) crumbs.push(node);
   }
-  return filesCache;
+  return crumbs;
+}
+
+export function prevNextOf(flat: NavNode[], slug: string) {
+  const i = flat.findIndex((n) => n.slug === slug);
+  return {
+    prev: i > 0 ? flat[i - 1] : undefined,
+    next: i >= 0 && i < flat.length - 1 ? flat[i + 1] : undefined,
+  };
+}
+
+// ---------- API usada pelo app (diretório padrão, com cache no build) ----------
+
+let treeCache: NavNode[] | null = null;
+
+export function getTree(): NavNode[] {
+  if (!treeCache || process.env.NODE_ENV === "development") treeCache = loadTree();
+  return treeCache;
+}
+
+/** Páginas na ordem de leitura (seção, depois os filhos dela), para anterior/próximo. */
+export function getFlatPages(): NavNode[] {
+  return flatten(getTree());
 }
 
 export function getAllSlugs(): string[] {
-  return [...getFiles().keys()];
-}
-
-export function getPageSource(slug: string) {
-  const entry = getFiles().get(slug);
-  if (!entry) return null;
-  const { data, content } = matter(fs.readFileSync(entry.file, "utf8"));
-  return { frontmatter: data as Frontmatter, content };
+  return getFlatPages().map((n) => n.slug);
 }
 
 export function findNode(slug: string): NavNode | undefined {
   return getFlatPages().find((n) => n.slug === slug);
 }
 
-/** Cadeia de nós da raiz até a página, para os breadcrumbs. */
+export function getPageSource(slug: string) {
+  const node = findNode(slug);
+  if (!node) return null;
+  const { data, content } = matter(fs.readFileSync(node.file, "utf8"));
+  return { frontmatter: data as Frontmatter, content };
+}
+
 export function getBreadcrumbs(slug: string): NavNode[] {
-  const parts = slug.split("/");
-  const crumbs: NavNode[] = [];
-  for (let i = 1; i <= parts.length; i++) {
-    const node = findNode(parts.slice(0, i).join("/"));
-    if (node) crumbs.push(node);
-  }
-  return crumbs;
+  return breadcrumbsOf(getFlatPages(), slug);
 }
 
 export function getPrevNext(slug: string) {
-  const flat = getFlatPages();
-  const i = flat.findIndex((n) => n.slug === slug);
-  return {
-    prev: i > 0 ? flat[i - 1] : undefined,
-    next: i >= 0 && i < flat.length - 1 ? flat[i + 1] : undefined,
-  };
+  return prevNextOf(getFlatPages(), slug);
 }
 
 /** Versão enxuta da árvore para mandar aos componentes de cliente. */

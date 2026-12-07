@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "npx serve out"
+    "start": "npx serve out",
+    "check:content": "node scripts/check-content.mjs"
   },
   "dependencies": {
     "gray-matter": "^4.0.3",
@@ -32,6 +33,8 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "github-slugger": "^2.0.0",
+    "mdast-util-to-string": "^4.0.0",
     "typescript": "^5.9.3"
   }
 }
