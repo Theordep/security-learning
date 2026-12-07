@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "npx serve out",
+    "start": "serve out",
     "check:content": "node scripts/check-content.mjs",
     "lint": "eslint .",
     "test": "node scripts/vitest.mjs run",
@@ -40,7 +40,11 @@
     "eslint-config-next": "^16.5.1",
     "github-slugger": "^2.0.0",
     "mdast-util-to-string": "^4.0.0",
+    "serve": "14.2.8",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
