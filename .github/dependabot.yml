@@ -5,6 +5,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # O eslint-config-next (via typescript-eslint) só aceita typescript <6.1.0, então um
+      # major do TypeScript quebra o npm ci. Remova este ignore quando ele passar a suportar.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       minor-e-patch:
         update-types: [minor, patch]
