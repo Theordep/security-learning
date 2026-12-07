@@ -2,11 +2,13 @@ name: CI
 
 # Roda em pull requests e em pushes fora da main. Na main, o deploy chama este
 # mesmo workflow (workflow_call) antes de publicar, então nada vai ao ar sem passar aqui.
+# Também pode ser disparado à mão pela aba Actions (workflow_dispatch).
 on:
   pull_request:
   push:
     branches-ignore: [main]
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
